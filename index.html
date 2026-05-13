@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VARCO 사용 지표 대시보드</title>
+  <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Pretendard', 'Apple SD Gothic Neo', sans-serif;
+      background: #F8F9FA;
+      color: #212529;
+      min-height: 100vh;
+    }
+
+    /* ── SHARED HEADER ── */
+    .app-header {
+      background: #FFFFFF;
+      border-bottom: 1px solid #E9ECEF;
+      padding: 0 32px;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+    .app-header h1 { font-size: 17px; font-weight: 700; color: #212529; }
+
+    .guide-btn {
+      font-size: 13px; color: #6C757D; background: none;
+      border: 1px solid #DEE2E6; border-radius: 50%;
+      width: 26px; height: 26px; cursor: pointer;
+      font-family: inherit; display: flex; align-items: center; justify-content: center;
+    }
+    .guide-btn:hover { background: #F8F9FA; }
+
+    /* ── UPLOAD SCREEN ── */
+    #screen-upload { min-height: 100vh; display: flex; flex-direction: column; }
+
+    .upload-main {
+      flex: 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      padding: 48px 32px; gap: 20px;
+    }
+
+    .drop-zone {
+      width: 100%; max-width: 600px;
+      border: 2px dashed #ADB5BD; border-radius: 12px;
+      padding: 52px 32px; text-align: center;
+      cursor: pointer; transition: border-color .2s, background .2s;
+      background: #FFFFFF;
+    }
+    .drop-zone:hover, .drop-zone.drag-over {
+      border-color: #0D6EFD; background: #EEF4FF;
+    }
+    .drop-zone-icon { font-size: 40px; margin-bottom: 14px; display: block; }
+    .drop-zone p { font-size: 15px; color: #495057; margin-bottom: 16px; }
+    .drop-zone .hint { font-size: 13px; color: #ADB5BD; margin-top: 12px; }
+
+    .btn-primary {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 9px 22px; background: #0D6EFD; color: #FFFFFF;
+      border: none; border-radius: 8px; font-size: 14px;
+      font-weight: 600; font-family: inherit; cursor: pointer;
+      transition: background .2s;
+    }
+    .btn-primary:hover { background: #0B5ED7; }
+    .btn-primary:disabled { background: #ADB5BD; cursor: not-allowed; }
+
+    #file-input { display: none; }
+
+    #error-msg {
+      width: 100%; max-width: 600px;
+      background: #F8D7DA; border: 1px solid #F5C2C7;
+      border-radius: 8px; padding: 12px 16px;
+      font-size: 14px; color: #842029; display: none;
+      white-space: pre-line;
+    }
+
+    #preview-section { width: 100%; max-width: 860px; }
+    .section-label { font-size: 13px; font-weight: 600; color: #495057; margin-bottom: 8px; }
+
+    .table-wrap { overflow-x: auto; border-radius: 8px; border: 1px solid #DEE2E6; background: #FFFFFF; }
+
+    .base-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .base-table th {
+      background: #F8F9FA; padding: 10px 16px;
+      text-align: left; font-size: 13px; font-weight: 600;
+      color: #495057; border-bottom: 1px solid #DEE2E6; white-space: nowrap;
+    }
+    .base-table td { padding: 10px 16px; border-bottom: 1px solid #F1F3F5; white-space: nowrap; }
+    .base-table tr:last-child td { border-bottom: none; }
+
+    .analyze-wrap { display: flex; justify-content: flex-end; width: 100%; max-width: 860px; }
+
+    /* ── DASHBOARD SCREEN ── */
+    #screen-dashboard { min-height: 100vh; }
+
+    .dash-header {
+      background: #FFFFFF; border-bottom: 1px solid #E9ECEF;
+      padding: 0 32px; height: 56px;
+      display: flex; align-items: center; gap: 16px;
+      position: sticky; top: 0; z-index: 50;
+    }
+    .dash-header h1 { font-size: 16px; font-weight: 700; flex-shrink: 0; }
+    .hd { width: 1px; height: 20px; background: #DEE2E6; flex-shrink: 0; }
+
+    .btn-ghost {
+      font-size: 13px; color: #495057; background: none;
+      border: 1px solid #DEE2E6; border-radius: 6px;
+      padding: 5px 12px; cursor: pointer; font-family: inherit; flex-shrink: 0;
+    }
+    .btn-ghost:hover { background: #F8F9FA; }
+
+    .header-filters { display: flex; align-items: center; gap: 14px; margin-left: auto; }
+    .filter-label { font-size: 13px; color: #495057; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+
+    .filter-select {
+      border: 1px solid #DEE2E6; border-radius: 6px;
+      padding: 4px 8px; font-size: 13px;
+      font-family: inherit; color: #212529; background: #FFFFFF;
+    }
+
+    /* product dropdown */
+    .product-filter { position: relative; }
+    .product-filter-btn {
+      border: 1px solid #DEE2E6; border-radius: 6px;
+      padding: 4px 10px; font-size: 13px; font-family: inherit;
+      color: #212529; background: #FFFFFF; cursor: pointer;
+      display: flex; align-items: center; gap: 5px;
+    }
+    .product-filter-dropdown {
+      position: absolute; top: calc(100% + 4px); right: 0;
+      background: #FFFFFF; border: 1px solid #DEE2E6; border-radius: 8px;
+      padding: 6px; box-shadow: 0 4px 12px rgba(0,0,0,.1);
+      z-index: 200; min-width: 170px; display: none;
+    }
+    .product-filter-dropdown.open { display: block; }
+    .pf-item {
+      display: flex; align-items: center; gap: 8px;
+      padding: 7px 8px; font-size: 13px; cursor: pointer;
+      border-radius: 4px;
+    }
+    .pf-item:hover { background: #F8F9FA; }
+    .pf-item label { cursor: pointer; display: flex; align-items: center; gap: 5px; }
+
+    /* ── DASHBOARD BODY ── */
+    .dash-body { padding: 24px 32px; max-width: 1600px; margin: 0 auto; }
+
+    /* KPI cards */
+    .kpi-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 16px; margin-bottom: 28px; }
+    .kpi-card {
+      background: #FFFFFF; border-radius: 12px;
+      padding: 20px 24px; border: 1px solid #E9ECEF;
+    }
+    .kpi-label { font-size: 13px; color: #6C757D; margin-bottom: 8px; }
+    .kpi-value { font-size: 32px; font-weight: 700; color: #212529; margin-bottom: 6px; line-height: 1.2; }
+    .kpi-value.sm { font-size: 22px; }
+    .kpi-mom { font-size: 13px; color: #6C757D; }
+    .up { color: #198754; } .down { color: #DC3545; } .warn-text { color: #DC3545; font-weight: 600; }
+
+    /* Charts */
+    .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 28px; }
+    .chart-card {
+      background: #FFFFFF; border-radius: 12px;
+      padding: 20px 24px; border: 1px solid #E9ECEF;
+    }
+    .chart-title { font-size: 14px; font-weight: 600; color: #495057; margin-bottom: 16px; }
+    .chart-wrap { position: relative; height: 240px; }
+
+    /* Threshold */
+    .threshold-card {
+      background: #FFFFFF; border-radius: 12px;
+      padding: 14px 24px; border: 1px solid #E9ECEF; margin-bottom: 28px;
+    }
+    .threshold-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .th-label { font-size: 13px; font-weight: 600; color: #495057; flex-shrink: 0; }
+    .th-group { display: flex; align-items: center; gap: 7px; font-size: 13px; color: #495057; }
+    .th-input {
+      width: 64px; border: 1px solid #DEE2E6; border-radius: 6px;
+      padding: 4px 8px; font-size: 13px; font-family: inherit;
+      text-align: center; color: #212529;
+    }
+    #btn-apply {
+      padding: 6px 18px; background: #0D6EFD; color: #FFFFFF;
+      border: none; border-radius: 6px; font-size: 13px;
+      font-weight: 600; font-family: inherit; cursor: pointer; margin-left: auto;
+    }
+    #btn-apply:hover { background: #0B5ED7; }
+
+    /* Data table card */
+    .tbl-card { background: #FFFFFF; border-radius: 12px; border: 1px solid #E9ECEF; overflow: hidden; }
+    .tbl-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 24px; border-bottom: 1px solid #E9ECEF;
+    }
+    .tbl-header-left { display: flex; align-items: center; gap: 10px; }
+    .tbl-title { font-size: 14px; font-weight: 600; color: #495057; }
+    .badge {
+      font-size: 12px; font-weight: 600; padding: 2px 10px;
+      border-radius: 12px; background: #FFF3CD; color: #856404;
+    }
+
+    .cell-warn { background: #FFF3CD !important; color: #856404 !important; font-weight: 600; }
+    .cell-danger { background: #F8D7DA !important; color: #842029 !important; font-weight: 600; }
+
+    .dot {
+      display: inline-block; width: 8px; height: 8px;
+      border-radius: 50%; margin-right: 5px; flex-shrink: 0;
+    }
+
+    /* Guide modal */
+    dialog {
+      border: none; border-radius: 12px; padding: 0;
+      box-shadow: 0 8px 32px rgba(0,0,0,.15); max-width: 480px; width: 90%;
+    }
+    dialog::backdrop { background: rgba(0,0,0,.3); }
+    .modal-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 24px; border-bottom: 1px solid #E9ECEF;
+    }
+    .modal-head h2 { font-size: 16px; font-weight: 700; }
+    .modal-close { background: none; border: none; font-size: 20px; cursor: pointer; color: #6C757D; padding: 0; }
+    .modal-body { padding: 20px 24px; font-size: 14px; line-height: 1.7; color: #495057; }
+    .modal-body h3 { font-size: 13px; font-weight: 700; color: #212529; margin: 16px 0 4px; }
+    .modal-body h3:first-child { margin-top: 0; }
+    code {
+      background: #F8F9FA; border: 1px solid #E9ECEF;
+      border-radius: 4px; padding: 1px 5px; font-size: 12px; color: #495057;
+    }
+
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+
+<!-- Guide modal -->
+<dialog id="guide-modal">
+  <div class="modal-head">
+    <h2>사용 가이드</h2>
+    <button class="modal-close" onclick="document.getElementById('guide-modal').close()">×</button>
+  </div>
+  <div class="modal-body">
+    <h3>① CSV 파일 형식</h3>
+    필수 컬럼 6개가 있어야 합니다:<br>
+    <code>month</code>, <code>product</code>, <code>api_calls</code>, <code>success_rate</code>, <code>cost_krw</code>, <code>error_rate</code>
+    <h3>② 값 형식</h3>
+    • <code>month</code>: YYYY-MM (예: 2025-01)<br>
+    • <code>success_rate</code> / <code>error_rate</code>: 0~1 소수 (예: 0.982 = 98.2%)<br>
+    • <code>cost_krw</code>: 원화 정수 (예: 4200000)<br>
+    • <code>api_calls</code>: 양의 정수
+    <h3>③ 임계값 강조 규칙</h3>
+    • <span style="background:#FFF3CD;color:#856404;padding:1px 6px;border-radius:3px">경고</span>: 임계값 초과<br>
+    • <span style="background:#F8D7DA;color:#842029;padding:1px 6px;border-radius:3px">위험</span>: 임계값 2배 초과
+    <h3>④ 최대 파일 크기</h3>
+    10MB 이하 CSV 파일만 지원합니다.
+  </div>
+</dialog>
+
+<!-- ═══════════════════════════════════════ SCREEN 1: UPLOAD ═══ -->
+<div id="screen-upload">
+  <header class="app-header">
+    <h1>VARCO 사용 지표 대시보드</h1>
+    <button class="guide-btn" onclick="document.getElementById('guide-modal').showModal()">?</button>
+  </header>
+
+  <main class="upload-main">
+    <div id="drop-zone" class="drop-zone">
+      <span class="drop-zone-icon">📂</span>
+      <p>CSV 파일을 여기에 드래그하거나</p>
+      <button id="btn-file-select" class="btn-primary">파일 선택</button>
+      <p class="hint">지원 형식: .csv &nbsp;·&nbsp; 최대 10MB</p>
+      <input type="file" id="file-input" accept=".csv">
+    </div>
+
+    <div id="error-msg"></div>
+
+    <div id="preview-section" hidden>
+      <p class="section-label">■ 데이터 미리보기 (상위 5행)</p>
+      <div class="table-wrap">
+        <table class="base-table" id="preview-table"></table>
+      </div>
+    </div>
+
+    <div class="analyze-wrap">
+      <button id="btn-analyze" class="btn-primary" disabled>분석 시작 →</button>
+    </div>
+  </main>
+</div>
+
+<!-- ══════════════════════════════════════ SCREEN 2: DASHBOARD ═══ -->
+<div id="screen-dashboard" hidden>
+  <header class="dash-header">
+    <h1>VARCO 사용 지표 대시보드</h1>
+    <div class="hd"></div>
+    <button id="btn-reupload" class="btn-ghost">← 파일 재업로드</button>
+    <div class="header-filters">
+      <div class="filter-label">
+        기간:
+        <select id="period-start" class="filter-select"></select>
+        ~
+        <select id="period-end" class="filter-select"></select>
+      </div>
+      <div class="filter-label">
+        제품:
+        <div class="product-filter" id="product-filter">
+          <button class="product-filter-btn" id="pf-btn">
+            <span id="pf-label">전체</span> ▾
+          </button>
+          <div class="product-filter-dropdown" id="pf-dropdown"></div>
+        </div>
+      </div>
+    </div>
+    <div class="hd"></div>
+    <button class="guide-btn" onclick="document.getElementById('guide-modal').showModal()">?</button>
+  </header>
+
+  <div class="dash-body">
+    <!-- KPI -->
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">총 API 호출 수</div>
+        <div class="kpi-value" id="kv-calls">—</div>
+        <div class="kpi-mom" id="km-calls"></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">전체 평균 성공률</div>
+        <div class="kpi-value" id="kv-success">—</div>
+        <div class="kpi-mom" id="km-success"></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">총 비용</div>
+        <div class="kpi-value" id="kv-cost">—</div>
+        <div class="kpi-mom" id="km-cost"></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">최고 오류율 제품</div>
+        <div class="kpi-value sm" id="kv-error">—</div>
+        <div class="kpi-mom" id="km-error"></div>
+      </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="charts-grid">
+      <div class="chart-card">
+        <div class="chart-title">제품별 월별 API 호출 수</div>
+        <div class="chart-wrap"><canvas id="bar-chart"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">성공률 추이 (제품별)</div>
+        <div class="chart-wrap"><canvas id="line-chart"></canvas></div>
+      </div>
+    </div>
+
+    <!-- Thresholds -->
+    <div class="threshold-card">
+      <div class="threshold-row">
+        <span class="th-label">임계값 설정</span>
+        <div class="th-group">오류율 &gt; <input type="number" class="th-input" id="th-error" value="5" min="0" max="100" step="0.1"> %</div>
+        <div class="th-group">성공률 &lt; <input type="number" class="th-input" id="th-success" value="95" min="0" max="100" step="0.1"> %</div>
+        <div class="th-group">비용 &gt; <input type="number" class="th-input" id="th-cost" value="500" min="0" step="1"> 만 원/월</div>
+        <button id="btn-apply">적용</button>
+      </div>
+    </div>
+
+    <!-- Data table -->
+    <div class="tbl-card">
+      <div class="tbl-header">
+        <div class="tbl-header-left">
+          <span class="tbl-title">전체 데이터 테이블</span>
+          <span class="badge" id="anomaly-badge" hidden></span>
+        </div>
+        <button class="btn-ghost" id="btn-export">CSV 내보내기</button>
+      </div>
+      <div class="table-wrap">
+        <table class="base-table" id="data-table"></table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─────────────────────────────────────────────
+// Constants
+// ─────────────────────────────────────────────
+const REQUIRED_COLS = ['month','product','api_calls','success_rate','cost_krw','error_rate'];
+
+const PRODUCT_COLORS = {
+  'VARCO LLM':   '#4B6CB7',
+  'VARCO Art':   '#E67E22',
+  'VARCO Voice': '#27AE60',
+  'VARCO X':     '#8E44AD',
+};
+const PALETTE = ['#4B6CB7','#E67E22','#27AE60','#8E44AD','#E74C3C','#1ABC9C','#F39C12','#2980B9'];
+
+// ─────────────────────────────────────────────
+// State
+// ─────────────────────────────────────────────
+const state = {
+  rawData: [],
+  filteredData: [],
+  allMonths: [],
+  allProducts: [],
+  selectedProducts: new Set(),
+  periodStart: '',
+  periodEnd: '',
+  thresholds: { error: 0.05, success: 0.95, cost: 5_000_000 },
+  barChart: null,
+  lineChart: null,
+};
+
+// ─────────────────────────────────────────────
+// Helpers
+// ─────────────────────────────────────────────
+function getColor(product, index) {
+  return PRODUCT_COLORS[product] || PALETTE[index % PALETTE.length];
+}
+
+function formatCost(krw) {
+  if (krw >= 100_000_000) return (krw / 100_000_000).toFixed(1) + '억 원';
+  if (krw >= 10_000) return Math.round(krw / 10_000).toLocaleString() + '만 원';
+  return krw.toLocaleString() + '원';
+}
+
+function destroyCharts() {
+  if (state.barChart) { state.barChart.destroy(); state.barChart = null; }
+  if (state.lineChart) { state.lineChart.destroy(); state.lineChart = null; }
+}
+
+// ─────────────────────────────────────────────
+// CSV Parsing & Validation
+// ─────────────────────────────────────────────
+function validateAndParse(file) {
+  return new Promise((resolve, reject) => {
+    if (!file.name.toLowerCase().endsWith('.csv'))
+      return reject('파일 형식 오류: .csv 파일만 지원합니다.');
+    if (file.size > 10 * 1024 * 1024)
+      return reject('파일 크기 오류: 최대 10MB까지 지원합니다.');
+
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: true,
+      complete(results) {
+        const cols = results.meta.fields || [];
+        const missing = REQUIRED_COLS.filter(c => !cols.includes(c));
+        if (missing.length)
+          return reject(`누락된 컬럼: ${missing.join(', ')}\n필수 컬럼: month, product, api_calls, success_rate, cost_krw, error_rate`);
+
+        const errors = [];
+        const data = results.data.map((row, i) => {
+          const month        = String(row.month || '').trim();
+          const product      = String(row.product || '').trim();
+          const api_calls    = Number(row.api_calls);
+          const success_rate = Number(row.success_rate);
+          const cost_krw     = Number(row.cost_krw);
+          const error_rate   = Number(row.error_rate);
+
+          if (!/^\d{4}-\d{2}$/.test(month))
+            errors.push(`행 ${i+2}: month 형식 오류 (기대: YYYY-MM, 실제: "${row.month}")`);
+          if (!product)
+            errors.push(`행 ${i+2}: product 값 없음`);
+          if (isNaN(api_calls) || api_calls < 0)
+            errors.push(`행 ${i+2}: api_calls 숫자 오류 (실제: "${row.api_calls}")`);
+          if (isNaN(success_rate) || success_rate < 0 || success_rate > 1)
+            errors.push(`행 ${i+2}: success_rate 범위 오류 0~1 (실제: "${row.success_rate}")`);
+          if (isNaN(cost_krw) || cost_krw < 0)
+            errors.push(`행 ${i+2}: cost_krw 숫자 오류 (실제: "${row.cost_krw}")`);
+          if (isNaN(error_rate) || error_rate < 0 || error_rate > 1)
+            errors.push(`행 ${i+2}: error_rate 범위 오류 0~1 (실제: "${row.error_rate}")`);
+
+          return { month, product, api_calls, success_rate, cost_krw, error_rate };
+        });
+
+        if (errors.length)
+          return reject(errors.slice(0, 4).join('\n') + (errors.length > 4 ? `\n…외 ${errors.length-4}건` : ''));
+
+        resolve(data);
+      },
+      error(err) { reject('CSV 파싱 오류: ' + err.message); }
+    });
+  });
+}
+
+// ─────────────────────────────────────────────
+// Upload UI
+// ─────────────────────────────────────────────
+const dropZone  = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+const errorMsg  = document.getElementById('error-msg');
+const previewSec = document.getElementById('preview-section');
+const btnAnalyze = document.getElementById('btn-analyze');
+
+document.getElementById('btn-file-select').addEventListener('click', e => {
+  e.stopPropagation();
+  fileInput.click();
+});
+dropZone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => { if (fileInput.files[0]) handleFile(fileInput.files[0]); });
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('drag-over');
+  if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+});
+
+async function handleFile(file) {
+  showError('');
+  previewSec.hidden = true;
+  btnAnalyze.disabled = true;
+  state.rawData = [];
+
+  try {
+    const data = await validateAndParse(file);
+    state.rawData = data;
+    renderPreview(data.slice(0, 5));
+    previewSec.hidden = false;
+    btnAnalyze.disabled = false;
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+function showError(msg) {
+  errorMsg.style.display = msg ? 'block' : 'none';
+  errorMsg.textContent = msg;
+}
+
+function renderPreview(rows) {
+  let html = '<thead><tr>' + REQUIRED_COLS.map(c => `<th>${c}</th>`).join('') + '</tr></thead><tbody>';
+  rows.forEach(row => {
+    html += '<tr>' + REQUIRED_COLS.map(c => {
+      let v = row[c];
+      if (c === 'success_rate' || c === 'error_rate') v = (v * 100).toFixed(1) + '%';
+      else if (c === 'cost_krw') v = v.toLocaleString() + '원';
+      else if (c === 'api_calls') v = v.toLocaleString();
+      return `<td>${v}</td>`;
+    }).join('') + '</tr>';
+  });
+  html += '</tbody>';
+  document.getElementById('preview-table').innerHTML = html;
+}
+
+// ─────────────────────────────────────────────
+// Screen transitions
+// ─────────────────────────────────────────────
+btnAnalyze.addEventListener('click', () => {
+  document.getElementById('screen-upload').hidden = true;
+  document.getElementById('screen-dashboard').hidden = false;
+  initDashboard();
+});
+
+document.getElementById('btn-reupload').addEventListener('click', () => {
+  destroyCharts();
+  document.getElementById('screen-dashboard').hidden = true;
+  document.getElementById('screen-upload').hidden = false;
+  fileInput.value = '';
+  previewSec.hidden = true;
+  btnAnalyze.disabled = true;
+  showError('');
+});
+
+// ─────────────────────────────────────────────
+// Dashboard Init
+// ─────────────────────────────────────────────
+function initDashboard() {
+  const data = state.rawData;
+  state.allMonths   = [...new Set(data.map(d => d.month))].sort();
+  state.allProducts = [...new Set(data.map(d => d.product))].sort();
+  state.selectedProducts = new Set(state.allProducts);
+  state.periodStart = state.allMonths[0];
+  state.periodEnd   = state.allMonths[state.allMonths.length - 1];
+
+  // Period selects
+  const selStart = document.getElementById('period-start');
+  const selEnd   = document.getElementById('period-end');
+  const opts = state.allMonths.map(m => `<option value="${m}">${m}</option>`).join('');
+  selStart.innerHTML = opts;
+  selEnd.innerHTML   = opts;
+  selEnd.value = state.periodEnd;
+
+  selStart.onchange = () => {
+    state.periodStart = selStart.value;
+    if (state.periodEnd < state.periodStart) { state.periodEnd = state.periodStart; selEnd.value = state.periodEnd; }
+    updateDashboard();
+  };
+  selEnd.onchange = () => {
+    state.periodEnd = selEnd.value;
+    if (state.periodStart > state.periodEnd) { state.periodStart = state.periodEnd; selStart.value = state.periodStart; }
+    updateDashboard();
+  };
+
+  buildProductFilter();
+
+  document.getElementById('btn-apply').onclick = applyThresholds;
+  document.getElementById('btn-export').onclick = exportCSV;
+
+  // Reset threshold inputs
+  document.getElementById('th-error').value   = '5';
+  document.getElementById('th-success').value = '95';
+  document.getElementById('th-cost').value    = '500';
+  state.thresholds = { error: 0.05, success: 0.95, cost: 5_000_000 };
+
+  updateDashboard();
+}
+
+// ─────────────────────────────────────────────
+// Product Filter Dropdown
+// ─────────────────────────────────────────────
+function buildProductFilter() {
+  const dropdown = document.getElementById('pf-dropdown');
+  const btn      = document.getElementById('pf-btn');
+  const lbl      = document.getElementById('pf-label');
+
+  let html = `<div class="pf-item"><input type="checkbox" id="pf-all" checked>
+    <label for="pf-all">전체</label></div>`;
+  state.allProducts.forEach((p, i) => {
+    const c = getColor(p, i);
+    html += `<div class="pf-item">
+      <input type="checkbox" id="pf-${i}" value="${p}" checked>
+      <label for="pf-${i}">
+        <span class="dot" style="background:${c}"></span>${p}
+      </label></div>`;
+  });
+  dropdown.innerHTML = html;
+
+  btn.onclick = e => { e.stopPropagation(); dropdown.classList.toggle('open'); };
+  document.addEventListener('click', () => dropdown.classList.remove('open'));
+  dropdown.addEventListener('click', e => e.stopPropagation());
+
+  dropdown.addEventListener('change', e => {
+    const cb = e.target;
+    if (cb.id === 'pf-all') {
+      state.selectedProducts = cb.checked ? new Set(state.allProducts) : new Set();
+      dropdown.querySelectorAll('input:not(#pf-all)').forEach(c => c.checked = cb.checked);
+    } else {
+      cb.checked ? state.selectedProducts.add(cb.value) : state.selectedProducts.delete(cb.value);
+      const allCb = document.getElementById('pf-all');
+      allCb.checked       = state.selectedProducts.size === state.allProducts.length;
+      allCb.indeterminate = state.selectedProducts.size > 0 && state.selectedProducts.size < state.allProducts.length;
+    }
+
+    const n = state.selectedProducts.size;
+    lbl.textContent = n === state.allProducts.length ? '전체'
+      : n === 0 ? '없음'
+      : n === 1 ? [...state.selectedProducts][0]
+      : `${n}개 선택`;
+
+    updateDashboard();
+  });
+}
+
+// ─────────────────────────────────────────────
+// Update Dashboard
+// ─────────────────────────────────────────────
+function updateDashboard() {
+  state.filteredData = state.rawData.filter(d =>
+    state.selectedProducts.has(d.product) &&
+    d.month >= state.periodStart &&
+    d.month <= state.periodEnd
+  );
+
+  const months   = [...new Set(state.filteredData.map(d => d.month))].sort();
+  const products = [...new Set(state.filteredData.map(d => d.product))].sort();
+
+  updateKPIs(months);
+  renderBarChart(months, products);
+  renderLineChart(months, products);
+  renderTable();
+}
+
+// ─────────────────────────────────────────────
+// KPI
+// ─────────────────────────────────────────────
+function kpiOf(data) {
+  if (!data.length) return { calls: 0, success: 0, cost: 0, maxErrProd: '—', maxErrRate: 0 };
+  const calls   = data.reduce((s, d) => s + d.api_calls, 0);
+  const success = data.reduce((s, d) => s + d.success_rate, 0) / data.length;
+  const cost    = data.reduce((s, d) => s + d.cost_krw, 0);
+  let maxErrRate = -1, maxErrProd = '—';
+  data.forEach(d => { if (d.error_rate > maxErrRate) { maxErrRate = d.error_rate; maxErrProd = d.product; } });
+  return { calls, success, cost, maxErrProd, maxErrRate };
+}
+
+function updateKPIs(months) {
+  const fd  = state.filteredData;
+  const cur = kpiOf(fd);
+
+  let momCalls = null, momSuccess = null, momCost = null;
+  if (months.length >= 2) {
+    const last = months[months.length - 1];
+    const prev = months[months.length - 2];
+    const lk = kpiOf(fd.filter(d => d.month === last));
+    const pk = kpiOf(fd.filter(d => d.month === prev));
+    if (pk.calls   > 0) momCalls   = (lk.calls   - pk.calls)   / pk.calls   * 100;
+    if (pk.success > 0) momSuccess = (lk.success  - pk.success) * 100;
+    if (pk.cost    > 0) momCost    = (lk.cost     - pk.cost)    / pk.cost    * 100;
+  }
+
+  document.getElementById('kv-calls').textContent   = cur.calls.toLocaleString();
+  document.getElementById('kv-success').textContent = (cur.success * 100).toFixed(1) + '%';
+  document.getElementById('kv-cost').textContent    = formatCost(cur.cost);
+  document.getElementById('kv-error').textContent   =
+    cur.maxErrProd + (cur.maxErrRate > 0 ? ` ${(cur.maxErrRate*100).toFixed(1)}%` : '');
+
+  setMoM('km-calls',   momCalls,   '%',  false);
+  setMoM('km-success', momSuccess, '%p', false);
+  setMoM('km-cost',    momCost,    '%',  true);
+
+  const errEl = document.getElementById('km-error');
+  errEl.innerHTML = cur.maxErrRate > state.thresholds.error
+    ? '<span class="warn-text">▲ 임계값 초과</span>'
+    : (cur.maxErrRate > 0 ? '정상 범위' : '');
+}
+
+function setMoM(id, val, unit, inverseLogic) {
+  const el = document.getElementById(id);
+  if (val === null) { el.textContent = ''; return; }
+  const isPos  = val >= 0;
+  const isGood = inverseLogic ? !isPos : isPos;
+  const sign   = isPos ? '↑' : '↓';
+  el.innerHTML = `<span class="${isGood ? 'up' : 'down'}">${sign} ${Math.abs(val).toFixed(1)}${unit} MoM</span>`;
+}
+
+// ─────────────────────────────────────────────
+// Charts
+// ─────────────────────────────────────────────
+function renderBarChart(months, products) {
+  const ctx = document.getElementById('bar-chart').getContext('2d');
+  if (state.barChart) state.barChart.destroy();
+
+  const datasets = products.map((p, i) => ({
+    label: p,
+    data: months.map(m => {
+      const r = state.filteredData.find(d => d.month === m && d.product === p);
+      return r ? r.api_calls : 0;
+    }),
+    backgroundColor: getColor(p, i),
+    borderRadius: 3,
+    borderSkipped: false,
+  }));
+
+  state.barChart = new Chart(ctx, {
+    type: 'bar',
+    data: { labels: months, datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom', labels: { font: { size: 12, family: 'Pretendard' }, padding: 12 } },
+        tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y.toLocaleString()}` } }
+      },
+      scales: {
+        x: { ticks: { font: { size: 12 } }, grid: { display: false } },
+        y: {
+          ticks: { font: { size: 12 }, callback: v => v >= 1000 ? (v/1000).toFixed(0)+'K' : v },
+          grid: { color: '#F1F3F5' }
+        }
+      }
+    }
+  });
+}
+
+function renderLineChart(months, products) {
+  const ctx = document.getElementById('line-chart').getContext('2d');
+  if (state.lineChart) state.lineChart.destroy();
+
+  const datasets = products.map((p, i) => ({
+    label: p,
+    data: months.map(m => {
+      const r = state.filteredData.find(d => d.month === m && d.product === p);
+      return r != null ? parseFloat((r.success_rate * 100).toFixed(2)) : null;
+    }),
+    borderColor: getColor(p, i),
+    backgroundColor: getColor(p, i) + '22',
+    borderWidth: 2, pointRadius: 4, pointHoverRadius: 6,
+    tension: 0.3, spanGaps: true, fill: false,
+  }));
+
+  const allVals = state.filteredData.map(d => d.success_rate * 100);
+  const yMin = allVals.length ? Math.max(0, Math.floor(Math.min(...allVals)) - 2) : 85;
+  const yMax = allVals.length ? Math.min(100, Math.ceil(Math.max(...allVals)) + 1) : 100;
+
+  state.lineChart = new Chart(ctx, {
+    type: 'line',
+    data: { labels: months, datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom', labels: { font: { size: 12, family: 'Pretendard' }, padding: 12 } },
+        tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y?.toFixed(1)}%` } }
+      },
+      scales: {
+        x: { ticks: { font: { size: 12 } }, grid: { display: false } },
+        y: {
+          min: yMin, max: yMax,
+          ticks: { font: { size: 12 }, callback: v => v + '%' },
+          grid: { color: '#F1F3F5' }
+        }
+      }
+    }
+  });
+}
+
+// ─────────────────────────────────────────────
+// Data Table
+// ─────────────────────────────────────────────
+function cellClass(key, row) {
+  const { error, success, cost } = state.thresholds;
+  if (key === 'error_rate') {
+    if (row.error_rate > error * 2) return 'cell-danger';
+    if (row.error_rate > error)     return 'cell-warn';
+  }
+  if (key === 'success_rate') {
+    const deficit = 1 - success;
+    if (row.success_rate < success - deficit) return 'cell-danger';
+    if (row.success_rate < success)           return 'cell-warn';
+  }
+  if (key === 'cost_krw') {
+    if (row.cost_krw > cost * 2) return 'cell-danger';
+    if (row.cost_krw > cost)     return 'cell-warn';
+  }
+  return '';
+}
+
+function renderTable() {
+  const data = [...state.filteredData].sort((a,b) =>
+    b.month.localeCompare(a.month) || a.product.localeCompare(b.product));
+
+  const cols = [
+    { key: 'month',        label: '기간' },
+    { key: 'product',      label: '제품' },
+    { key: 'api_calls',    label: 'API 호출 수' },
+    { key: 'success_rate', label: '성공률' },
+    { key: 'cost_krw',     label: '비용' },
+    { key: 'error_rate',   label: '오류율' },
+  ];
+
+  let anomaly = 0;
+  let html = '<thead><tr>' + cols.map(c => `<th>${c.label}</th>`).join('') + '</tr></thead><tbody>';
+
+  data.forEach(row => {
+    html += '<tr>';
+    cols.forEach(col => {
+      const cls = cellClass(col.key, row);
+      if (cls) anomaly++;
+      let val = row[col.key];
+      if (col.key === 'success_rate' || col.key === 'error_rate') val = (val * 100).toFixed(1) + '%';
+      else if (col.key === 'cost_krw') val = formatCost(val);
+      else if (col.key === 'api_calls') val = val.toLocaleString();
+      else if (col.key === 'product') {
+        const idx = state.allProducts.indexOf(row.product);
+        val = `<span class="dot" style="background:${getColor(row.product,idx)}"></span>${val}`;
+      }
+      html += `<td class="${cls}">${val}</td>`;
+    });
+    html += '</tr>';
+  });
+
+  html += '</tbody>';
+  document.getElementById('data-table').innerHTML = html;
+
+  const badge = document.getElementById('anomaly-badge');
+  badge.hidden = anomaly === 0;
+  badge.textContent = `⚠ 강조 셀 ${anomaly}건`;
+}
+
+// ─────────────────────────────────────────────
+// Threshold Apply
+// ─────────────────────────────────────────────
+function applyThresholds() {
+  const e = parseFloat(document.getElementById('th-error').value);
+  const s = parseFloat(document.getElementById('th-success').value);
+  const c = parseFloat(document.getElementById('th-cost').value);
+  if ([e,s,c].some(isNaN)) return;
+  state.thresholds = { error: e/100, success: s/100, cost: c*10_000 };
+  const months = [...new Set(state.filteredData.map(d => d.month))].sort();
+  updateKPIs(months);
+  renderTable();
+}
+
+// ─────────────────────────────────────────────
+// CSV Export
+// ─────────────────────────────────────────────
+function exportCSV() {
+  const rows = [REQUIRED_COLS.join(',')];
+  state.filteredData.forEach(r => rows.push(REQUIRED_COLS.map(c => r[c]).join(',')));
+  const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url  = URL.createObjectURL(blob);
+  const a    = Object.assign(document.createElement('a'), {
+    href: url, download: `varco_export_${new Date().toISOString().slice(0,10)}.csv`
+  });
+  a.click();
+  URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>
